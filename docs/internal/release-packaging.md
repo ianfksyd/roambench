@@ -27,6 +27,8 @@ Asset naming follows this pattern:
 Each archive contains:
 
 - `roambench`
+- `roambench-worker` (since v0.6.0)
+- `roambench-agent` (since v0.6.0)
 - `README.md`
 - `LICENSE`
 - `roambench.example.toml`
@@ -55,6 +57,8 @@ That means:
 ```bash
 bash scripts/install-roambench.sh vX.Y.Z /usr/local/bin
 ```
+
+The installer requires `roambench` in the archive and installs `roambench-worker` and `roambench-agent` as well when they are present, so older release archives keep working.
 
 ## Notes
 

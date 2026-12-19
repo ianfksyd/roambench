@@ -4,7 +4,7 @@
 
 > 長時間走る AI agent の作業を、どこからでも開始・監視・復帰できる軽量ワークベンチ。
 
-RoamBench は、複数の AI coding agent を長時間タスクで並行運用する開発者向けのセルフホスト型ワークベンチです。terminal セッションを生かし続け、どの端末からでも再接続でき、重いブラウザ IDE を持ち出さなくても最低限のファイル操作ができます。
+RoamBench は、複数の AI coding agent を長時間タスクで並行運用する開発者向けのセルフホスト型ワークベンチです。terminal セッションを生かし続け、どの端末からでも再接続でき、重いブラウザ IDE を持ち出さなくても最低限のファイル操作ができます。v0.6.0 からは、その terminal の上に agent タスクを実行・レビューする実験的なタスクボードも備わっています。
 
 ## 解決する課題
 
@@ -48,14 +48,18 @@ RoamBench は意図的に狭い製品です。リモート作業で価値が高�
 - `password` または `pam` の単一ユーザー認証、IP 許可リスト対応
 - `tmux` が使える環境では、ページ更新・再接続・サーバー再起動後もセッションを復元
 - terminal メタデータをディスクに永続化（ストレージ上限あり）
-- `1 / 2 / 4` レイアウトの workspace タブ、ブラウザ間同期
+- `1 / 2 / 4` レイアウトに加えて 3 列・4 列レイアウトの workspace タブ、ブラウザ間同期
+- cgroup v2 の准入チェックと、terminal ごとのメモリ・swap・PID・CPU・I/O 制限(任意)
+- `[server].host` にカンマ区切りで複数のアドレスを指定可能
+- サーバーの shell から `roambench ls` / `roambench attach <name>`
 
 ### ファイルワークスペース
 
 - ディレクトリ一覧（ソート、隠しファイル切替、パンくずナビ、フィルタ）
 - テキスト編集（下書き復元、find / replace、go-to-line、行番号）
 - 新規ファイル / フォルダ、名前を付けて保存、リネーム / 移動、コピー、アップロード、ダウンロード、削除
-- 画像プレビュー
+- 画像・音声・動画のプレビュー
+- ファイルブラウザとフォルダ選択の参照ルートを設定可能(`[filesystem] roots`)
 
 ### Agent ワークフロー
 
@@ -63,6 +67,17 @@ RoamBench は意図的に狭い製品です。リモート作業で価値が高�
 - `openclaw` のようなツールを重い IDE なしで扱える
 - 別端末やスマホから長時間 agent セッションに復帰
 - スクリプト、データジョブ、長時間 CLI タスクの進行監視
+- Telegram 通知と、返信によるコマンド送信(polling / webhook)
+
+### タスクボードと agent の監視(実験的)
+
+- タスクボード: プロジェクトとタスクの状態、実行依存、タイムライン表示、自動配置のフロー表示
+- ローカルタスク worker(`roambench-worker`)が、領取したタスクを web UI から見える terminal で実行
+- 実行と受け入れを分けて記録: 受け入れコマンドが通って初めてタスクは受け入れ済みになる
+- タスクパネルで進捗カードを確認し、agent の質問に回答
+- terminal レビューハンドオフ: ある agent terminal の出力を別の terminal に貼り付けて送信すると、出典へのリンクを持つタスクカードが作られる
+- プロジェクトごとに 1 つの共有メモリを全 agent が共用
+- セットアップウィザード: インストール済みの agent CLI を 1 つのモデルアクセスポイントに向ける
 
 ### その他
 
@@ -70,22 +85,35 @@ RoamBench は意図的に狭い製品です。リモート作業で価値が高�
 - ヘッダーにリアルタイムメモリ表示
 - 英語・簡体字中国語・日本語の UI 切り替え
 
-## ロードマップ: プロジェクト制御レイヤーへ
+## タスクボードと agent の監視(実験的)
 
-RoamBench は現在、実行レイヤーを提供しています: 永続 terminal、マルチペイン workspace、ファイルツール。次の大きな進化は、この基盤の上に**プロジェクト制御レイヤー**を追加し、複雑なマルチ agent 作業の管理をアドホックではなく構造化することです。
+v0.6.0 から、RoamBench は terminal ワークベンチの上にプロジェクト制御レイヤーを持っています。これは実験的な機能で、データモデルと HTTP API はまだ変わる可能性があります。
 
-計画中の方向性:
+- **タスクボード**: 状態と実行依存を持つプロジェクトとタスク、タイムライン表示、タスクを自動配置し実行依存とレビュー参照を別々の線で示すフロー表示
+- **ローカルタスク worker**: `roambench-worker` がディスパッチ可能なタスクを領取し、web UI から見える terminal で 1 件ずつ実行します
+- **実行は受け入れではない**: 受け入れコマンドが通って初めてタスクは受け入れ済みになります。コマンドがないタスクは「実行済み・未検証」で終わります
+- **質問と進捗**: agent は `roambench-agent` から進捗を報告し質問します。タスクパネルか別のサインイン済みブラウザから回答できます
+- **terminal レビューハンドオフ**: ある agent terminal から出力をコピーし、別の terminal に貼り付けます。送信した時点で RoamBench がタスクカードを作り、出典へのリンクを保持します
+- **共有プロジェクトメモリ**: プロジェクトごとに 1 つの正規ドキュメントを全 agent が読み書きし、`CLAUDE.md` / `AGENTS.md` にポインタブロックを置きます
+- **セットアップウィザード**: インストール済みの agent CLI を 1 つのモデルアクセスポイントに向けます。CLI ごとにアダプタを持ち、変更前にバックアップします
 
-- **タスク優先モデル** — terminal タブではなく、目標・状態・証拠を持つタスクで作業を整理
-- **タイムラインと証拠** — 長い CLI 出力を読まなくても、何が起きたか・何が変わったか・agent が何を主張しているかが分かる
-- **ヒューマンチェックポイント** — 本当に人間の判断が必要なときだけ通知
-- **共有プロジェクト履歴** — agent やセッションをまたいで判断・失敗・復旧を追跡
-- **ローカル + リモート Runtime** — 同一インターフェースからローカルマシンとリモートサーバーの agent を管理
-- **Agent 中立** — 特定の AI プロバイダーに依存しない; terminal-first な agent なら何でも
+セットアップは [Agent integrations](docs/agent-integrations/README.md)、設計の議論は [`docs/project-control-discussions/`](docs/project-control-discussions/) を参照してください。
 
-terminal レイヤーはなくなりません。タスク内の一つのビューになり、製品表面全体ではなくなります。
+### 既知の制限
 
-詳しい設計議論は [`docs/project-control-discussions/`](docs/project-control-discussions/) を参照。
+- 同じプロジェクトのタスクはプロジェクトディレクトリを共有します。RoamBench はタスクごとに git worktree を作る代わりに、プロジェクトごとに書き込みタスクを 1 件ずつ実行します(レビュータスクは並行できます)。
+- worker の無人実行は Claude CLI のプロトコル(`claude --print --output-format stream-json`)にのみ対応しています。他の agent は対話的な terminal や terminal ハンドオフでは使えますが、worker の executor にはなれません。
+- コードレビューは変更ファイル数と diff の概要のみを表示します。行単位の diff やインラインコメントはまだありません。
+- RoamBench は単一ユーザー専用です。ロール、複数ユーザーアカウント、SSO はありません。
+- `roambench-agent status` は、依存していた「現在のタスク」取得 API の削除に伴い動作しません。`roambench-agent artifact` と `checkpoint` には明示的な `--task` が必要です。
+- スマホでは web UI を使います。ブラウザ外の通知には任意の Telegram 連携が必要です。
+
+### ロードマップ
+
+- タスクごとの git worktree により、同じリポジトリの書き込みタスクを並行実行
+- エージェントにコメントを送り返せる行単位の diff レビュー
+- 派生タスクのコードの明示的なマージと競合の表示
+- 1 つのインターフェースでのローカル / リモート runtime の管理
 
 ## 必要環境
 
@@ -93,9 +121,61 @@ terminal レイヤーはなくなりません。タスク内の一つのビュ�
 - `tmux` 推奨（terminal セッションの永続化に必要）
 - Linux またはPTY対応の Unix 系 OS
 
+公式 `v0.6.0` Linux release バイナリは Go `1.27.5` でビルドしています。
+
 `tmux` がなくても動きますが、セッション永続化の信頼性が下がります。
 
+## GitHub Releases からインストール
+
+最新の release アーカイブはここからダウンロードできます:
+
+- [github.com/ianfksyd/roambench/releases/latest](https://github.com/ianfksyd/roambench/releases/latest)
+
+Linux release アーカイブの内容:
+
+- `roambench`
+- `roambench-worker`
+- `roambench-agent`
+- `README.md`
+- `LICENSE`
+- `roambench.example.toml`
+- `roambench.quickstart.toml`
+- `roambench.service`
+
+`curl`、`jq`、`sha256sum`、`tar` がある Linux ホストではインストールスクリプトが使えます:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/ianfksyd/roambench/main/scripts/install-roambench.sh | bash -s -- latest "$HOME/.local/bin"
+```
+
+その後、信頼できるローカル / LAN 向けの quickstart 設定で起動します:
+
+```bash
+APP_BIN="$HOME/.local/bin/roambench"
+curl -fsSLo roambench.toml https://raw.githubusercontent.com/ianfksyd/roambench/main/configs/roambench.quickstart.toml
+"$APP_BIN" --password-hash
+export ROAMBENCH_USER="$(whoami)"
+export ROAMBENCH_PASSWORD_HASH='<生成されたハッシュ>'
+"$APP_BIN" --config roambench.toml
+```
+
+ブラウザで設定したサーバーアドレスを開いてください。quickstart 設定は安全でない HTTP を有効にし IP フィルタを無効にするため、信頼できるローカルネットワークでのみ使ってください。
+
+### ローカルタスク worker(任意)
+
+タスクボードがタスクを自分で実行するには worker が必要です。インストールスクリプトは `roambench-worker` と `roambench-agent` を `roambench` の隣に置きます。worker にサーバーアドレスと agent トークンを渡して起動します:
+
+```bash
+export ROAMBENCH_URL=http://127.0.0.1:3000
+export ROAMBENCH_TOKEN=<agent-token>
+"$HOME/.local/bin/roambench-worker"
+```
+
+agent トークンは、サインイン済みのブラウザセッションから `POST /api/project-control/agent-token` を呼び出して取得します。セットアップ手順と executor のオプションは [Agent integrations](docs/agent-integrations/README.md) を参照してください。
+
 ## Quick Start
+
+ソースからビルドする最短の経路です。インストールスクリプトで導入済みの場合は、最初の 2 行は不要です。
 
 ```bash
 make build
@@ -177,10 +257,19 @@ make build-pam
 ## プロジェクト構成
 
 - [cmd/roambench](cmd/roambench) - CLI エントリポイント
+- [cmd/roambench-worker](cmd/roambench-worker) - ローカルタスク worker
+- [cmd/roambench-agent](cmd/roambench-agent) - agent 側 CLI(領取、メモリ、質問、設定)
 - [internal/auth](internal/auth) - 認証とセッション
 - [internal/server](internal/server) - HTTP サーバーと API
 - [internal/terminal](internal/terminal) - terminal セッション管理
 - [internal/filebrowser](internal/filebrowser) - ファイルブラウザバックエンド
+- [internal/controlplane](internal/controlplane) - タスク・質問・進捗の SQLite ストア
+- [internal/localruntime](internal/localruntime) - 無人実行 executor のアダプタ
+- [internal/agentcfg](internal/agentcfg) - CLI ごとの設定アダプタ
+- [internal/agentmem](internal/agentmem) - 共有メモリのポインタ
+- [internal/agentprobe](internal/agentprobe) - インストール済み agent の検出
+- [internal/gitstatus](internal/gitstatus) - git 状態と変更の概要
+- [internal/telegram](internal/telegram) - Telegram 通知
 - [web](web) - 埋め込みフロントエンド
 
 ## その他
@@ -197,4 +286,4 @@ make build-pam
 
 ## 現在のステータス
 
-RoamBench は単一ユーザーのセルフホスト運用にすでに使えます。特に terminal-first のコーディング、agent の監視、軽量なリモート介入に向いています。現在はコンパクトで意見の強い設計を保ちつつ、マルチ agent 開発作業のプロジェクト制御レイヤーへと進化する明確な道筋を持っています。
+RoamBench は単一ユーザーのセルフホスト運用にすでに使えます。特に terminal-first のコーディング、agent の監視、軽量なリモート介入に向いています。v0.6.0 からは、実験的なプロジェクト制御レイヤー(タスクボード、ローカルタスク worker、共有プロジェクトメモリ、terminal レビューハンドオフ)も備わっています。terminal は、タスクにあなたが必要なときに引き継ぐ場所のままです。

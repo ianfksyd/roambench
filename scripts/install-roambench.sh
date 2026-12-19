@@ -90,10 +90,20 @@ fi
 
 tar -xzf "${TMP_DIR}/${ARCHIVE}" -C "${TMP_DIR}"
 
-if [[ ! -x "${TMP_DIR}/roambench" ]]; then
-	echo "Extracted roambench binary is missing or not executable." >&2
-	exit 1
-fi
+# The server is required; the worker and agent CLIs ship in the same archive since v0.6.0.
+BINARIES=(roambench)
+for extra in roambench-worker roambench-agent; do
+	if [[ -f "${TMP_DIR}/${extra}" ]]; then
+		BINARIES+=("${extra}")
+	fi
+done
+
+for binary in "${BINARIES[@]}"; do
+	if [[ ! -x "${TMP_DIR}/${binary}" ]]; then
+		echo "Extracted ${binary} binary is missing or not executable." >&2
+		exit 1
+	fi
+done
 
 if [[ ! -d "${TARGET_DIR}" ]]; then
 	if ! mkdir -p "${TARGET_DIR}" 2>/dev/null; then
@@ -105,20 +115,22 @@ if [[ ! -d "${TARGET_DIR}" ]]; then
 	fi
 fi
 
-if [[ ! -w "${TARGET_DIR}" ]]; then
-	if ! command -v sudo >/dev/null 2>&1; then
-		echo "Target directory ${TARGET_DIR} is not writable. Use sudo or pass a writable directory." >&2
-		exit 1
+for binary in "${BINARIES[@]}"; do
+	if [[ ! -w "${TARGET_DIR}" ]]; then
+		if ! command -v sudo >/dev/null 2>&1; then
+			echo "Target directory ${TARGET_DIR} is not writable. Use sudo or pass a writable directory." >&2
+			exit 1
+		fi
+		sudo install -m 0755 "${TMP_DIR}/${binary}" "${TARGET_DIR}/${binary}"
+	else
+		install -m 0755 "${TMP_DIR}/${binary}" "${TARGET_DIR}/${binary}"
 	fi
-	sudo install -m 0755 "${TMP_DIR}/roambench" "${TARGET_DIR}/roambench"
-else
-	install -m 0755 "${TMP_DIR}/roambench" "${TARGET_DIR}/roambench"
-fi
+done
 
 BINARY_PATH="${TARGET_DIR%/}/roambench"
 
 cat <<EOF
-Installed: ${BINARY_PATH}
+Installed in ${TARGET_DIR}: ${BINARIES[*]}
 Release: ${RESOLVED_TAG}
 
 Quickstart example:

@@ -52,6 +52,7 @@ trust_proxy = false
 Important behavior:
 
 - `host` and `port` define the listening address
+- `host` also accepts a comma-separated list of addresses (for example `127.0.0.1,100.8.0.2`), and the server listens on all of them
 - `tls_cert` and `tls_key` must be set together
 - for non-loopback hosts, RoamBench expects TLS unless `allow_insecure_http = true`
 - if `allow_all_ips = false`, `allowed_ips` must contain at least one valid IP

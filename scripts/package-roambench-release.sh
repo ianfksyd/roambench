@@ -104,9 +104,11 @@ for arch in "${ARCH_LIST[@]}"; do
 	echo "Building ${bundle_name}..."
 	(
 		cd "${REPO_ROOT}"
-		CGO_ENABLED=0 GOOS=linux GOARCH="${arch}" \
-			go build -trimpath -ldflags "-X main.version=${VERSION}" \
-			-o "${bundle_dir}/roambench" ./cmd/roambench
+		for cmd in roambench roambench-worker roambench-agent; do
+			CGO_ENABLED=0 GOOS=linux GOARCH="${arch}" \
+				go build -trimpath -ldflags "-X main.version=${VERSION}" \
+				-o "${bundle_dir}/${cmd}" "./cmd/${cmd}"
+		done
 	)
 
 	cp "${REPO_ROOT}/README.md" "${bundle_dir}/README.md"

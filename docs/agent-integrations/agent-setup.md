@@ -106,9 +106,22 @@ roambench-worker                      # executor from config, default claude
 
 Each claimed task runs in a terminal session created through the server, so
 the web UI can attach to it and show exactly what the executor is doing.
-Flags: `-executor`, `-model`, `-poll`, `-max-runtime`, `-executor-args`
-(off by default — permission bypass flags are the operator's explicit
-choice).
+Flags: `-executor`, `-model`, `-permission-mode`, `-poll`, `-max-runtime`,
+`-max-concurrent` (default 1), and `-executor-args` (off by default —
+permission bypass flags are the operator's explicit choice).
+
+Get the agent token once from a signed-in browser session:
+`POST /api/project-control/agent-token` returns `{"token":"..."}`.
+The token is stored on the server, so the worker keeps working after a
+restart.
+
+From v0.6.0 the release archives include `roambench-worker` and
+`roambench-agent`, and the installer script puts them next to `roambench`.
+To build them from source instead:
+
+```bash
+make build build-worker build-agent
+```
 
 ## What it deliberately does not do
 
@@ -117,5 +130,5 @@ choice).
   instance, and the service account is often not the interactive user.
 - It does not sign in for the user. Subscription and login steps are shown
   as commands.
-- It does not touch agents without an adapter (`kiro-cli`, `hermes`); they
+- It does not touch agents without an adapter (`kiro-cli`); they
   are listed as "no adapter" so the gap is visible.

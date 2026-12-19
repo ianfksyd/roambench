@@ -11,7 +11,7 @@
 
 > A small self-hosted web workbench for long-running terminal and AI coding sessions.
 
-RoamBench sits between SSH and a full browser IDE. It gives you persistent `tmux`-backed terminals, `1 / 2 / 4` pane workspaces, lightweight file tools, and a browser UI you can reopen from a laptop or phone.
+RoamBench sits between SSH and a full browser IDE. It gives you persistent `tmux`-backed terminals, `1 / 2 / 4` pane workspaces, lightweight file tools, and a browser UI you can reopen from a laptop or phone. Since v0.6.0 it also has an experimental task board that runs and reviews agent tasks on top of those terminals.
 
 It is built for developers who run terminal-first tools such as Codex, Claude Code, OpenCode, Kimi-CLI, or ordinary long-running scripts on a remote machine and want to supervise them without keeping one laptop open all day.
 
@@ -20,6 +20,7 @@ It is built for developers who run terminal-first tools such as Codex, Claude Co
 - Keep terminal sessions alive with `tmux`, even when the browser disconnects.
 - Reopen the same split terminal workspace from another browser or device.
 - Run multiple CLI agents side by side without turning your server into a full IDE host.
+- Put agent work on a task board: dispatch tasks, follow progress, answer questions, and keep the link between a review and the output it came from (experimental).
 - Inspect files, preview documents/images, and make small edits next to the terminal.
 - Stay single-user and self-hosted, with password or PAM auth plus optional IP allowlisting.
 
@@ -62,6 +63,8 @@ Download the latest release archive from:
 The Linux release archives include:
 
 - `roambench`
+- `roambench-worker`
+- `roambench-agent`
 - `README.md`
 - `LICENSE`
 - `roambench.example.toml`
@@ -93,6 +96,18 @@ Quickstart notes:
 - It enables insecure HTTP and disables IP filtering.
 - For anything exposed beyond a trusted network, use the full setup and deployment hardening docs.
 
+### Local task worker (optional)
+
+The task board needs a worker to run tasks on its own. The installer puts `roambench-worker` and `roambench-agent` next to `roambench`. Give the worker the server address and an agent token, then start it:
+
+```bash
+export ROAMBENCH_URL=http://127.0.0.1:3000
+export ROAMBENCH_TOKEN=<agent-token>
+"$HOME/.local/bin/roambench-worker"
+```
+
+The agent token comes from `POST /api/project-control/agent-token` in a signed-in browser session. See [Agent integrations](docs/agent-integrations/README.md) for the setup steps and the executor options.
+
 ## Current Capabilities
 
 ### Terminal & Session Management
@@ -100,10 +115,12 @@ Quickstart notes:
 - single-user authentication with `password` or `pam`, plus IP allowlist
 - terminal session persistence across page reloads, reconnects, and server restarts when `tmux` is available
 - disk-backed terminal metadata with a configurable storage cap
-- multi-pane workspace tabs with `1 / 2 / 4` layouts and cross-browser sync
+- multi-pane workspace tabs with `1 / 2 / 4` grid layouts plus three-column and four-column layouts, with cross-browser sync
 - unique terminal assignment across workspaces
 - visible right-side scrollbar in each terminal pane
 - optional cgroup v2 admission checks and per-terminal memory, swap, PID, CPU, and I/O controls
+- one instance listening on several addresses at once (`[server].host` accepts a comma-separated list)
+- `roambench ls` and `roambench attach <name>` from a shell on the server
 
 ### File Workspace
 
@@ -111,6 +128,7 @@ Quickstart notes:
 - text file editing with draft recovery, find / replace, go-to-line, and optional line numbers
 - `New File`, `New Folder`, `Save As`, rename / move, copy, upload, download, delete
 - image, audio, and video preview in the built-in viewer
+- configurable browse roots (`[filesystem] roots`) for the file browser and the folder picker
 
 ### Agent Workflows
 
@@ -118,6 +136,17 @@ Quickstart notes:
 - steer terminal-first tools such as `openclaw` without loading a heavy desktop IDE
 - reconnect to long-running agent sessions from another device, including your phone
 - watch scripts, data jobs, and long-running CLI tasks without babysitting SSH
+- Telegram notifications with command replies (polling or webhook)
+
+### Task Board And Agent Supervision (Experimental)
+
+- task board with projects, tasks, execution dependencies, a timeline view, and an automatically arranged flow view
+- local task worker (`roambench-worker`) that runs claimed tasks in terminals visible from the web UI
+- execution and acceptance tracked separately: a task is accepted only when its acceptance command passes
+- progress cards and agent questions answered from the task panel
+- terminal review handoff that links a task to the terminal output it was copied from
+- one canonical project memory per project, shared by every agent
+- agent setup wizard that points installed agent CLIs at one model access point
 
 ### Project Control Foundation
 
@@ -135,22 +164,35 @@ Quickstart notes:
 - live host and service-cgroup memory pressure indicator in the header
 - interface language switching for English, Simplified Chinese, and Japanese
 
-## Roadmap: Project Control Layer
+## Task Board And Agent Supervision (Experimental)
 
-RoamBench started as an execution layer: persistent terminals, multi-pane workspaces, and file tools. The next direction is expanding the **project control layer** on top of that foundation, so complex multi-agent work becomes structured rather than ad-hoc.
+Since v0.6.0 RoamBench has a project control layer on top of the terminal workbench. It is experimental: the data model and the HTTP API can still change.
 
-Planned direction:
+- **Task board**: projects and tasks with status and execution dependencies, a timeline view, and a flow view that arranges tasks automatically and separates execution dependencies from review links
+- **Local task worker**: `roambench-worker` claims dispatch-ready tasks and runs each one in a terminal you can watch in the web UI
+- **Execution is not acceptance**: a task is marked accepted only when its acceptance command passes; without one it ends as executed but unverified
+- **Questions and progress**: agents report progress and ask questions through `roambench-agent`; you answer from the task panel or another signed-in browser
+- **Terminal review handoff**: copy output from one agent terminal and paste it into another. When you submit it, RoamBench opens a task card that keeps the link to the source
+- **Shared project memory**: one canonical document per project that every agent reads and writes, with pointer blocks in `CLAUDE.md` / `AGENTS.md`
+- **Agent setup wizard**: points installed agent CLIs at one model access point, with a per-CLI adapter and a backup
 
-- **Task-first model** — organize work around tasks with goals, status, and evidence, not just terminal tabs
-- **Timeline and evidence** — see what happened, what changed, and what the agent claims, without reading long CLI output
-- **Human checkpoints** — get notified only when a decision actually requires human judgment
-- **Shared project history** — track decisions, failures, and recoveries across agents and sessions
-- **Local + remote runtime** — manage agents on your local machine and remote servers from the same interface
-- **Agent-neutral** — not locked to one AI provider; works with any terminal-first agent
+See [Agent integrations](docs/agent-integrations/README.md) for setup details, and [`docs/project-control-discussions/`](docs/project-control-discussions/) for the design discussion.
 
-The terminal layer stays. It becomes one view inside a task, not the entire product surface.
+### Known Limitations
 
-For the full design discussion, see [`docs/project-control-discussions/`](docs/project-control-discussions/).
+- Tasks in one project share the project directory. RoamBench runs one write task per project at a time (review tasks may run alongside) instead of creating a git worktree for each task.
+- The worker's headless executor speaks the Claude CLI protocol (`claude --print --output-format stream-json`). Other agents work in interactive terminals and through terminal handoff, but not as worker executors.
+- Code review shows changed-file counts and a diff summary. Line-level diffs and inline comments are not available yet.
+- RoamBench is single-user. There are no roles, multi-user accounts, or SSO.
+- `roambench-agent status` no longer works, because the single-active-task lookup behind it was removed. `roambench-agent artifact` and `checkpoint` need an explicit `--task`.
+- On a phone you use the web UI. Notifications outside the browser need the optional Telegram integration.
+
+### Roadmap
+
+- git worktree per task, so write tasks on one repository can run in parallel
+- line-level diff review with comments sent back to the agent
+- explicit merge of code from derived tasks, with conflicts shown
+- local and remote runtimes managed from one interface
 
 ## Requirements
 
@@ -158,7 +200,7 @@ For the full design discussion, see [`docs/project-control-discussions/`](docs/p
 - `tmux` recommended for persistent terminal sessions
 - Linux or another Unix-like environment with PTY support
 
-Official `v0.5.0` Linux release binaries are built with Go `1.27.0`.
+Official `v0.6.0` Linux release binaries are built with Go `1.27.5`.
 
 Without `tmux`, RoamBench still runs, but terminal session persistence is reduced.
 
@@ -239,7 +281,7 @@ go test ./...
 Release bundles for GitHub Releases:
 
 ```bash
-make release-packages TAG=v0.5.0
+make release-packages TAG=v0.6.0
 ```
 
 PAM build:
@@ -291,7 +333,7 @@ Without `tmux`, RoamBench still works, but server restart safety is reduced and 
 
 ## Workspaces
 
-The browser UI supports workspace tabs with `1 / 2 / 4` terminal panes.
+The browser UI supports workspace tabs with `1 / 2 / 4` terminal panes, or three or four panes side by side.
 
 - each workspace can be renamed
 - each workspace can use a different layout
@@ -308,10 +350,19 @@ The browser UI supports workspace tabs with `1 / 2 / 4` terminal panes.
 ## Project Layout
 
 - [cmd/roambench](cmd/roambench) - CLI entrypoint
+- [cmd/roambench-worker](cmd/roambench-worker) - local task worker
+- [cmd/roambench-agent](cmd/roambench-agent) - agent-side CLI (claims, memory, questions, config)
 - [internal/auth](internal/auth) - authentication and sessions
 - [internal/server](internal/server) - HTTP server and API
 - [internal/terminal](internal/terminal) - terminal session manager
 - [internal/filebrowser](internal/filebrowser) - file browser backend
+- [internal/controlplane](internal/controlplane) - SQLite store for tasks, interactions, and progress
+- [internal/localruntime](internal/localruntime) - headless executor adapter
+- [internal/agentcfg](internal/agentcfg) - per-CLI configuration adapters
+- [internal/agentmem](internal/agentmem) - shared memory pointers
+- [internal/agentprobe](internal/agentprobe) - installed agent detection
+- [internal/gitstatus](internal/gitstatus) - git status and change summaries
+- [internal/telegram](internal/telegram) - Telegram notifications
 - [web](web) - embedded front-end assets
 
 ## More
@@ -328,4 +379,4 @@ The browser UI supports workspace tabs with `1 / 2 / 4` terminal panes.
 
 ## Status
 
-RoamBench is already usable for self-hosted single-user workflows, especially terminal-first coding, agent supervision, and lightweight remote intervention. It is intentionally compact and opinionated today, with a clear path toward becoming a project control layer for multi-agent development work.
+RoamBench is already usable for self-hosted single-user workflows, especially terminal-first coding, agent supervision, and lightweight remote intervention. Since v0.6.0 it also carries an experimental project control layer: a task board, a local task worker, shared project memory, and terminal review handoff. The terminal remains where you take over when a task needs you.

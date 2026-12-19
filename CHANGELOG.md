@@ -6,37 +6,53 @@ The format is inspired by Keep a Changelog, with a lightweight structure for thi
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-19
+
+v0.6.0 adds the first cut of the project control layer on top of the terminal workbench: a task board, a local task worker, shared project memory, an agent setup wizard, and terminal review handoff. The control layer is experimental; the README lists its known limitations.
+
 ### Added
 
+- Task board: projects and tasks with status, execution dependencies, a timeline view, and a flow view that arranges tasks automatically, with arrows that separate execution dependencies from review references
+- Human-created tasks are dispatched without a separate approval step; start, pause, and cancel are available from the board, and each task links to the terminal that runs it
+- Task branching and composition: `POST /api/project-control/tasks/{id}/branches` derives tasks from a finished task, and `POST /api/project-control/tasks/{id}/compose` creates a task that depends on all of its sources
+- Execution and verification are separate outcomes: a task is not marked accepted until its acceptance command passes, and a task without an acceptance command ends as executed but unverified
+- Local task worker (`roambench-worker`): claims dispatch-ready tasks, runs each one in a terminal session created by the server and visible in the web UI, then reports the outcome; the executor comes from `[agent.worker]` (default `claude`) and `-max-concurrent` bounds how many tasks run at once
+- Claim API for agents: `claim`, `heartbeat`, and `release` with lease IDs, over HTTP and as `roambench-agent` subcommands
+- Progress cards: executor events are stored per task (latest 50) and shown in the task panel, with a terminal snippet as fallback; no extra model calls
+- Questions: an agent asks with `roambench-agent ask` (or `POST /api/agent/v1/interactions`) and waits for an answer given from the task panel or another signed-in browser
+- Terminal review handoff: copying a selection in one agent terminal and pasting it into another records the source. A paste is only a draft; a task card is created when the pasted text is submitted and the server has verified that an agent CLI owns the terminal's foreground process. The task detail lists source links with an undo button
 - Canonical project memory: one shared document per project, seeded from the project brief, readable and writable by every agent (`roambench-agent memory get|append|set`), included in the claim response
 - `roambench-agent memory pointer` writes a managed pointer block into CLAUDE.md / AGENTS.md, so agents read the shared memory instead of keeping private copies
-- Agent setup wizard: scans the installed agent CLIs, shows what would change, and applies a model access point to their configuration with a deterministic per-CLI adapter (claude / codex / opencode) plus a backup
+- Registering a project inserts the shared memory pointer into the agent memory files that already exist in its workspace (detection only by default); creating the files and touching the global agent memory files are opt-in; idempotent, backed up and reversible through `POST /api/project-control/memory/pointers`
+- Agent setup wizard: scans the installed agent CLIs, shows what would change, and applies a model access point to their configuration with a deterministic per-CLI adapter (Claude Code, Codex, OpenCode, Hermes) plus a backup
 - `roambench-agent config show|apply`: the same access-point change from the command line
 - `[agent.gateway]` configuration for the access point the wizard offers
-- Hermes adapter: the wizard adds a gateway provider to `~/.hermes/config.yaml` and switches `model.provider`, leaving every other provider untouched; kiro-cli is labelled "worker only" because its CLI has no custom model endpoint surface
 - Agent detection falls back to the common install directories of agent managers (`~/.opencode/bin`, `~/.openclaw/tools/*/bin`, `~/.nvm/...`, …) when PATH misses them, fixing false "not installed" reports for service-run instances
-- Local task worker (`roambench-worker`): claims dispatchable tasks and runs them in a server-created terminal session visible from the web UI, then reports the outcome; executor configurable via `[agent.worker]` (default claude) or `POST /api/agent/v1/terminal` for bound execution terminals
-- Registering a project inserts the shared memory pointer into the agent memory files that already exist in its workspace (detection only by default); creating the files and touching the global agent memory files are opt-in; idempotent, backed up and reversible through `POST /api/project-control/memory/pointers`
 - Configurable browse roots (`[filesystem] roots`) shown in the file browser and the folder picker; `/` offers the whole machine, `~` the home directory
 - Per-user roots in `~/.config/roambench/roots.toml`, manageable from the folder picker (`/api/fs/roots`, add and remove)
+- Telegram integration: forwards terminal notifications to a Telegram chat and lets you reply with commands for the matching terminal session (polling or webhook)
+- Session commands: `roambench ls` and `roambench attach <name>` from a shell on the server
+- Three-column and four-column workspace layouts
 
 ### Changed
 
-- Task board opens as an automatically arranged flowchart: review cards follow their source tasks, SVG arrows distinguish execution dependencies from review references, and colored nodes retain task status and terminal controls
-- Browsing is no longer confined to the home directory: the file browser, the folder picker and the project `repoPath` contract accept any absolute path the service account can reach
-- A project `repoPath` only has to be an absolute path to an existing directory; symlinks resolve to the real directory
-
-- Terminal review handoff: copying a selection from one agent terminal records provenance; a paste into another agent terminal is only a draft — it records a pending handoff and never creates a card by itself, even when an agent CLI is running in the pane, and a trailing newline does not count as a submit (real CLIs keep the text in their editor). The card appears at the validated submission: the web UI reports the user's Enter after a tracked paste (POST /api/terminal-handoff/submit; editing and cursor navigation preserve the draft, while Ctrl-C/Ctrl-U cancel its pending provenance on the server), the server verifies an agent CLI actually owns the pane's FOREGROUND process group (a backgrounded lookalike is ignored) and creates the goal task — the bare-Codex flow needs no adapter, no register-task, no confirmation; an explicit `register-task` remains the equivalent submission. Submission targets follow the latest accepted exclusive binding, with worker session metadata as the initial fallback: a worker terminal adopts its bound task, a finished goal is never reused (the next accepted goal gets its own card, task-internal follow-ups keep feeding the current one), and accepting a goal exclusively rebinds the terminal so copy-side attribution follows the latest accepted work. The generation mapping upserts on every accepted submission, the submission decision is serialized so concurrent reports of one paste produce exactly one card, and provenance writes are pinned to their task first: any failed write — including a partially failed promotion of earlier handoffs — answers HTTP 207 and the next submission recovers the source link onto the original card. Pending dedup is by draft and matched copy; submission only consumes that draft and preserves pinned failure recovery; a goal submitted on an unbound terminal inherits the source task's project, while an explicitly attributed target keeps its own project. The task detail dialog lists source links with an undo button; the task flow view lists review relations independently of `DependsOn`
+- Browsing is no longer confined to the home directory: the file browser, the folder picker and the project `repoPath` contract accept any absolute path the service account can reach; symlinks resolve to the real directory
+- `[server].host` accepts a comma-separated list of addresses, so one instance can listen on loopback and a tailnet address at the same time
+- `GET /api/agent/v1/task` (the single-active-task lookup) is removed and answers `410 Gone`; agents use `POST /api/agent/v1/claim` instead. `roambench-agent status` relied on the removed route and no longer works, and `roambench-agent artifact` and `checkpoint` now need an explicit `--task`
+- `roambench-agent ask --wait` continues across pending long polls until an answer, a terminal question status, or the overall deadline, preserving custom choices and feedback
+- Composed tasks record all source task IDs in their persisted description
+- Linux release binaries are built with Go 1.27.5
+- Release archives include `roambench-worker` and `roambench-agent` next to `roambench`, and the installer script installs all three
 
 ### Fixed
 
-- Foreground agent detection traverses non-foreground shell parents; draft editing preserves terminal handoff, cancellation clears only unsubmitted provenance, and accepting a new task updates terminal metadata consistently
-
-- Worker progress carries `--lease-id` through the agent CLI; pending progress writes finish before the worker releases its lease
+- Lease handling: a human-created task on a manual project keeps its lease, and a release is accepted only when the task, execution, and lease all match (duplicate, unknown, or expired leases are rejected)
 - Worker cancellation waits for the executor's recorded exit and stops its process group without sharing a mutable execution context between goroutines
+- Worker progress carries `--lease-id` through the agent CLI; pending progress writes finish before the worker releases its lease
 - Terminal task registration validates ownership and preserves the terminal's project and workstream; the card and session binding are persisted together, and invalid terminals leave no task behind
-- `roambench-agent ask --wait` continues across pending long polls until an answer, a terminal question status, or the overall deadline, preserving custom choices and feedback
-- Composed tasks record all source task IDs in their persisted description
+- Terminal review handoff: foreground agent detection traverses non-foreground shell parents, editing a pasted draft keeps the handoff, Ctrl-C and Ctrl-U cancel only unsubmitted provenance, and one paste produces exactly one card
+- Approving a checkpoint with a long ID no longer fails with 404
+- Tests no longer touch live tmux sessions
 
 ## [0.5.0] - 2026-09-01
 
